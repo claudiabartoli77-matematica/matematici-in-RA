@@ -158,7 +158,13 @@ function creaPiano() {
   agganciaPiano();
 }
 function agganciaPiano() {
-  if (mesh && anchorReady && !mesh.parent) anchor.object3D.add(mesh);
+  if (mesh && anchorReady && !mesh.parent) {
+    mesh.frustumCulled = false;
+    mesh.traverse(o => { o.frustumCulled = false; });
+    const figlio = document.createElement('a-entity');   // collegamento "ufficiale" A-Frame
+    anchor.appendChild(figlio);
+    figlio.setObject3D('mesh', mesh);
+  }
 }
 if (film.readyState >= 1) creaPiano(); else film.addEventListener('loadedmetadata', creaPiano);
 
@@ -179,7 +185,7 @@ $('rivedi').onclick = () => {
 };
 film.addEventListener('timeupdate', () => {
   if (tracked) say('Video ' + film.currentTime.toFixed(1) + ' s · ' + film.videoWidth + '×' + film.videoHeight +
-    ' · piano ' + (mesh ? (mesh.parent ? 'agganciato' : 'NON agganciato') : 'NON creato') + ' · fotogrammi ' + frames);
+    ' · piano ' + (mesh ? (mesh.parent ? 'agganciato' : 'NON agganciato') : 'NON creato') + ' · ancora ' + (anchor && anchor.object3D.visible ? 'visibile' : 'nascosta') + ' · fotogrammi ' + frames);
 });
 film.addEventListener('ended', () => { $('risorse').hidden = false; $('rivedi').hidden = false; });
 film.addEventListener('error', () => say('Video non trovato: controlla che ' + CONFIG.video + ' sia pubblicato accanto a index.html'));
