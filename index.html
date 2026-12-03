@@ -101,7 +101,6 @@ const say = t => { $('status').hidden = false; $('status').textContent = t; };
 
 /* --- materiale: video semplice oppure con sfondo trasparente (chroma key) --- */
 function creaMateriale(tex) {
-  if (DEBUG) return new T.MeshBasicMaterial({ color: 0xff00ff, side: T.DoubleSide, depthTest: false, transparent: true, opacity: .6 });
   if (!CONFIG.chiave) {
     if ('colorSpace' in tex && T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
     return new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, toneMapped: false, depthTest: false, transparent: true });
@@ -142,6 +141,20 @@ function creaPiano() {
   mesh = new T.Mesh(new T.PlaneGeometry(w, h), creaMateriale(tex));
   mesh.position.set(CONFIG.spostaX, CONFIG.spostaY, 0.02);
   mesh.renderOrder = 10;
+  if (DEBUG) {
+    /* 1) cornice magenta e croce: se le vedi sul ritratto, il piano è visibile */
+    const bordo = new T.LineSegments(
+      new T.EdgesGeometry(new T.PlaneGeometry(w, h)),
+      new T.LineBasicMaterial({ color: 0xff00ff, depthTest: false }));
+    bordo.renderOrder = 11; mesh.add(bordo);
+    const croce = new T.LineSegments(
+      new T.BufferGeometry().setFromPoints([new T.Vector3(-w/2,0,0), new T.Vector3(w/2,0,0), new T.Vector3(0,-h/2,0), new T.Vector3(0,h/2,0)]),
+      new T.LineBasicMaterial({ color: 0x00aaff, depthTest: false }));
+    croce.renderOrder = 11; mesh.add(croce);
+    /* 2) miniatura del canvas in basso a sinistra: mostra cosa viene copiato dal video */
+    cv.style.cssText = 'position:fixed;left:8px;bottom:120px;width:90px;z-index:50;border:2px solid #f0f;background:#888';
+    document.body.appendChild(cv);
+  }
   agganciaPiano();
 }
 function agganciaPiano() {
