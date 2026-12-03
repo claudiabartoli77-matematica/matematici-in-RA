@@ -1,6 +1,210 @@
 <!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lo studio di Euclide</title><style>
 *{box-sizing:border-box}body{margin:0;background:#21170f;color:#fff4d8;font:16px system-ui;overflow:hidden}#view{position:fixed;inset:0;overflow:hidden;touch-action:none;cursor:grab}#world{position:absolute;transform-origin:0 0;width:1728px;height:864px}#scene{width:100%;height:100%;display:block;pointer-events:none;user-select:none} .spot{position:absolute;transform:translate(-50%,-50%);border:1px solid #ffe6a3;background:#432b13bb;color:#fff6d8;border-radius:50%;width:30px;height:30px;font-size:18px;box-shadow:0 0 12px #ffcf65;cursor:pointer;touch-action:manipulation}.spot:hover,.spot:focus-visible{background:#a86b24}header{position:fixed;top:0;left:0;right:0;padding:12px 16px 25px;background:linear-gradient(#17120ee8,transparent);pointer-events:none}h1{font:24px Georgia;margin:0}header p{font-size:13px;margin:5px 0}#nav{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px;max-width:96vw}button,a{font:inherit}#nav button,#close{background:#34271cee;color:#fff4d8;border:1px solid #d5ad68;border-radius:8px;padding:9px;white-space:nowrap}#info{position:fixed;z-index:5;width:min(330px,90vw);padding:14px;background:#fff3dc;color:#382619;border:2px solid #c99a4d;border-radius:12px;box-shadow:0 6px 25px #0009;max-height:65vh;overflow:auto}#info[hidden],#link[hidden],#board[hidden]{display:none}#info h2{font:21px Georgia;margin:0 32px 8px 0}#info p{line-height:1.4;margin:0 0 8px}#close{float:right;padding:2px 8px}#link{display:inline-block;background:#674721;color:white;padding:8px;border-radius:7px}#board{width:100%;max-height:160px;object-fit:contain;margin:4px 0}#index{position:fixed;inset:12% 5%;overflow:auto;background:#30251af5;border:1px solid #d5ad68;border-radius:12px;padding:15px;z-index:8}#index[hidden]{display:none}#index button{margin:4px;padding:8px;background:#fff3dc;color:#382619;border:0;border-radius:6px}
-</style></head><body><main id="view"><div id="world"><img id="scene" src="studio.jpg" alt="Studio illustrato di Euclide ad Alessandria" draggable="false"></div></main><header><h1>Lo studio di Euclide</h1><p>Trascina per esplorare · tocca gli oggetti luminosi</p></header><nav id="nav"><button id="left">←</button><button id="right">→</button><button id="minus">−</button><button id="plus">+</button><button id="list">Indice</button><button onclick="location.href='index.html'">Esci</button></nav><section id="info" hidden><button id="close" aria-label="Chiudi">×</button><h2 id="title"></h2><p id="desc"></p><img id="board" src="gioco.jpg" alt="Tabellone originale Euclidepolis" hidden><a id="link" target="_blank" rel="noopener" hidden></a></section><section id="index" hidden><button id="back">Chiudi indice</button><div id="items"></div></section><script>
+ .spot,.spot:hover,.spot:focus-visible{background:transparent;border:0;box-shadow:none;color:#fff4b0;text-shadow:0 0 4px #fff,0 0 9px #ffbd32,0 1px 3px #442000;font-weight:bold;width:32px;height:32px;padding:0;line-height:32px} .spot[hidden]{display:none} .spot:focus-visible{outline:1px dashed #fff} #view canvas{position:absolute;inset:0;display:block;width:100%;height:100%} #world.spherical{inset:0;width:100%;height:100%;transform:none;pointer-events:none} #world.spherical .spot{pointer-events:auto} #mode{position:fixed;right:10px;top:10px;z-index:4;background:#34271cee;color:#fff4d8;border:1px solid #d5ad68;border-radius:8px;padding:7px}</style></head><body><main id="view"><div id="world"><img id="scene" src="studio.jpg" alt="Studio illustrato di Euclide ad Alessandria" draggable="false"></div></main><button id="mode">Vista piana</button><header><h1>Lo studio di Euclide</h1><p>Trascina per esplorare · tocca gli oggetti luminosi</p></header><nav id="nav"><button id="left">←</button><button id="right">→</button><button id="minus">−</button><button id="plus">+</button><button id="list">Indice</button><button onclick="location.href='index.html'">Esci</button></nav><section id="info" hidden><button id="close" aria-label="Chiudi">×</button><h2 id="title"></h2><p id="desc"></p><img id="board" src="gioco.jpg" alt="Tabellone originale Euclidepolis" hidden><a id="link" target="_blank" rel="noopener" hidden></a></section><section id="index" hidden><button id="back">Chiudi indice</button><div id="items"></div></section><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>
+class PanoramaViewer {
+  constructor(containerId, imageUrl, options = {}) {
+    this.container = document.getElementById(containerId);
+    if (!this.container) {
+      console.error('PanoramaViewer: contenitore non trovato:', containerId);
+      return;
+    }
+    this.imageUrl = imageUrl;
+
+    // ---- opzioni con default ----
+    this.pitchLimit = options.pitchLimit ?? 70;   // gradi, verticale: -limit/+limit
+    this.fov        = options.fov ?? 75;          // campo visivo iniziale
+    this.minFov     = options.minFov ?? 30;        // zoom massimo (in avanti)
+    this.maxFov     = options.maxFov ?? 100;       // zoom minimo (indietro)
+    this.lon        = options.startLon ?? 0;       // orientamento orizzontale iniziale
+    this.lat        = options.startLat ?? 0;       // orientamento verticale iniziale
+    this.autoRotate = options.autoRotate ?? false;
+    this.autoRotateSpeed = options.autoRotateSpeed ?? 0.02; // gradi/frame
+
+    this._isPointerDown = false;
+    this._pointerId = null;
+    this._lastX = 0;
+    this._lastY = 0;
+    this._pinchStartDist = null;
+    this._pinchStartFov = null;
+    this._idleTimer = null;
+
+    this._initScene();
+    this._loadTexture();
+    this._bindEvents();
+    this._animate();
+  }
+
+  _initScene() {
+    const { clientWidth: w, clientHeight: h } = this.container;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(this.fov, w / h, 1, 1100);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    this.container.prepend(this.renderer.domElement);
+
+    // Sfera "invertita" (scale negativa su X) per vedere la texture
+    // dall'interno, con abbastanza segmenti da evitare distorsioni.
+    const geometry = new THREE.SphereGeometry(500, 60, 40);
+    geometry.scale(-1, 1, 1);
+    this._placeholderMaterial = new THREE.MeshBasicMaterial({ color: 0x111111 });
+    this.mesh = new THREE.Mesh(geometry, this._placeholderMaterial);
+    this.scene.add(this.mesh);
+  }
+
+  _loadTexture() {
+    new THREE.TextureLoader().load(this.imageUrl, (texture) => {
+      texture.encoding = THREE.sRGBEncoding;
+      this.mesh.material = new THREE.MeshBasicMaterial({ map: texture });
+      this._placeholderMaterial.dispose();
+    });
+  }
+
+  _bindEvents() {
+    const el = this.container;
+
+    // ---- resize responsive ----
+    this._resizeObserver = new ResizeObserver(() => this._onResize());
+    this._resizeObserver.observe(el);
+
+    // ---- drag con mouse/touch (Pointer Events copre entrambi) ----
+    el.addEventListener('pointerdown', (e) => this._onPointerDown(e));
+    window.addEventListener('pointermove', (e) => this._onPointerMove(e));
+    window.addEventListener('pointerup', (e) => this._onPointerUp(e));
+
+    // ---- zoom con rotellina ----
+    el.addEventListener('wheel', (e) => this._onWheel(e), { passive: false });
+
+    // ---- pinch-to-zoom su touch (due dita) ----
+    el.addEventListener('touchstart', (e) => this._onTouchStart(e), { passive: false });
+    el.addEventListener('touchmove', (e) => this._onTouchMove(e), { passive: false });
+    for(const ev of ['touchend','touchcancel']) el.addEventListener(ev, e=>{if(e.touches.length<2){this._pinchStartDist=null;this._isPointerDown=false;}});
+    window.addEventListener('pointercancel', e=>this._onPointerUp(e));
+
+    // ---- pulsanti zoom opzionali ----
+    const zoomInBtn = document.getElementById('pv-zoom-in');
+    const zoomOutBtn = document.getElementById('pv-zoom-out');
+    if (zoomInBtn) zoomInBtn.addEventListener('click', () => this._applyZoom(-10));
+    if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => this._applyZoom(10));
+
+    // ---- nasconde il suggerimento dopo la prima interazione ----
+    this._hint = document.getElementById('panorama-hint');
+  }
+
+  _onResize() {
+    const { clientWidth: w, clientHeight: h } = this.container;
+    if (!w || !h) return;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  _onPointerDown(e) {
+    if(e.target.closest("button")) return;
+    this._isPointerDown = true;
+    this._pointerId = e.pointerId;
+    this._lastX = e.clientX;
+    this._lastY = e.clientY;
+    this.container.classList.add('is-dragging');
+    this._markInteracted();
+  }
+
+  _onPointerMove(e) {
+    if (!this._isPointerDown || e.pointerId !== this._pointerId || this._pinchStartDist) return;
+    const dx = e.clientX - this._lastX;
+    const dy = e.clientY - this._lastY;
+    this._lastX = e.clientX;
+    this._lastY = e.clientY;
+
+    // sensibilità proporzionale al fov corrente: più sei zoomato,
+    // più il drag è "fine"
+    const sensitivity = 0.12 * (this.fov / 75);
+    this.lon -= dx * sensitivity;
+    this.lat += dy * sensitivity;
+
+    // --- limite di visuale verticale richiesto: -70° / +70° ---
+    this.lat = Math.max(-this.pitchLimit, Math.min(this.pitchLimit, this.lat));
+  }
+
+  _onPointerUp(e) {
+    if (e.pointerId !== this._pointerId) return;
+    this._isPointerDown = false;
+    this.container.classList.remove('is-dragging');
+  }
+
+  _onWheel(e) {
+    e.preventDefault();
+    this._applyZoom(e.deltaY * 0.05);
+    this._markInteracted();
+  }
+
+  _onTouchStart(e) {
+    if (e.touches.length === 2) {
+      this._pinchStartDist = this._touchDistance(e.touches);
+      this._pinchStartFov = this.fov;
+    }
+    this._markInteracted();
+  }
+
+  _onTouchMove(e) {
+    if (e.touches.length === 2 && this._pinchStartDist) {
+      e.preventDefault();
+      const dist = this._touchDistance(e.touches);
+      const scale = this._pinchStartDist / dist;
+      this.fov = this._clampFov(this._pinchStartFov * scale);
+      this.camera.fov = this.fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  _touchDistance(touches) {
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  _applyZoom(delta) {
+    this.fov = this._clampFov(this.fov + delta);
+    this.camera.fov = this.fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  _clampFov(value) {
+    return Math.max(this.minFov, Math.min(this.maxFov, value));
+  }
+
+  _markInteracted() {
+    if (this._hint && !this._hint.classList.contains('is-hidden')) {
+      this._hint.classList.add('is-hidden');
+    }
+  }
+
+  _animate() {
+    requestAnimationFrame(() => this._animate());
+
+    if (this.autoRotate && !this._isPointerDown) {
+      this.lon += this.autoRotateSpeed;
+    }
+
+    // conversione lon/lat (gradi) in un punto target sulla sfera
+    const phi = THREE.MathUtils.degToRad(90 - this.lat);
+    const theta = THREE.MathUtils.degToRad(this.lon);
+
+    const target = new THREE.Vector3(
+      500 * Math.sin(phi) * Math.cos(theta),
+      500 * Math.cos(phi),
+      500 * Math.sin(phi) * Math.sin(theta)
+    );
+    this.camera.lookAt(target);
+    this.renderer.render(this.scene, this.camera);
+    if(this.onFrame) this.onFrame();
+  }
+}
+
+
+
 const data={elementi:['Gli Elementi','Opera in 13 libri attribuita a Euclide, composta intorno al 300 a.C. Organizza conoscenze di geometria e aritmetica attraverso definizioni, postulati, nozioni comuni e proposizioni dimostrate.'],primitivi:['Enti primitivi','Nella geometria moderna punto, retta e piano sono concetti di base non definiti mediante concetti geometrici precedenti. Euclide ne propone descrizioni intuitive.'],punto:['Il punto','Sono ciò che non ha parti.'],retta:['La retta','Sono una lunghezza senza larghezza. Euclide aggiunge che la retta giace uniformemente rispetto ai suoi punti.'],piano:['Il piano','Immaginami come un foglio perfettamente piatto, senza spessore e senza confini.'],postulati:['I postulati','Sono affermazioni o richieste di base accettate senza dimostrazione, dalle quali si sviluppa la teoria geometrica.'],p1:['I postulato','Si possa condurre una linea retta da qualsiasi punto a qualsiasi altro punto.'],p2:['II postulato','Si possa prolungare indefinitamente una linea retta finita in linea retta.'],p3:['III postulato','Si possa descrivere un cerchio con qualsiasi centro e qualsiasi distanza (raggio).'],p4:['IV postulato','Tutti gli angoli retti siano uguali tra loro.'],p5:['V postulato','Se una retta, incontrandone altre due, forma dalla stessa parte angoli interni la cui somma è minore di due angoli retti, le due rette, prolungate indefinitamente, si incontrano da quella parte.'],teoremi:['I teoremi','Un teorema è una proposizione la cui verità viene stabilita mediante una dimostrazione logica a partire da ipotesi, assiomi e risultati già dimostrati.'],gioco:['Euclidepolis','Un gioco da tavolo e digitale per consolidare la geometria attraverso proprietà, costruzioni, quesiti e sfide.','https://eduki.com/it/materiale/2554419/euclidepolis-gli-elementi-gioco-da-tavolo','Scopri su Eduki'],sfera:['La sfera del tempo','Attraversa il tempo e guarda il video.','https://youtu.be/UwHqrfTZjMs?si=N5EwtwtUnaumVJtO','Guarda il video']};
 const pos={elementi:[477,260],primitivi:[812,330],punto:[677,418],retta:[795,409],piano:[914,407],postulati:[1164,260],p1:[1076,342],p2:[1123,342],p3:[1169,342],p4:[1216,342],p5:[1262,342],teoremi:[1532,258],gioco:[1168,530],sfera:[1550,599]};
 const $=id=>document.getElementById(id),view=$('view'),world=$('world'),info=$('info');let x=0,y=0,z=1,base=1,selected=null,drag=null;const spots={};
@@ -8,5 +212,35 @@ function clamp(v,a,b){return Math.max(a,Math.min(b,v))}function layout(){let w=i
 function reset(){base=Math.max(innerWidth/1728,innerHeight/864);z=base;x=(innerWidth-1728*z)/2;y=(innerHeight-864*z)/2;layout()}function close(){selected=null;info.hidden=true}function place(){if(!selected)return;let [a,b]=pos[selected],sx=x+a*z,sy=y+b*z;if(sx<0||sx>innerWidth||sy<0||sy>innerHeight){info.hidden=true;return}info.hidden=false;let w=info.offsetWidth,h=info.offsetHeight;info.style.left=clamp(sx-w/2,8,innerWidth-w-8)+'px';info.style.top=clamp(sy-h-24,8,innerHeight-h-70)+'px'}
 function open(k){if(selected===k){close();return}selected=k;let d=data[k];$('title').textContent=d[0];$('desc').textContent=d[1];$('board').hidden=k!=='gioco';$('link').hidden=!d[2];if(d[2]){$('link').href=d[2];$('link').textContent=d[3]}place()}
 for(const [k,p] of Object.entries(pos)){let b=document.createElement('button');b.className='spot';b.style.left=p[0]+'px';b.style.top=p[1]+'px';b.textContent=k.match(/^p[1-5]$/)?k.slice(1):'✦';b.setAttribute('aria-label',data[k][0]);b.title=data[k][0];b.onclick=()=>open(k);world.append(b);spots[k]=b;let i=document.createElement('button');i.textContent=data[k][0];i.onclick=()=>{$('index').hidden=true;close();x=innerWidth/2-p[0]*z;y=innerHeight*.65-p[1]*z;layout();open(k)};$('items').append(i)}
-view.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY};view.setPointerCapture(e.pointerId)});view.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;x+=e.clientX-drag.x;y+=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;layout()});for(const ev of ['pointerup','pointercancel'])view.addEventListener(ev,()=>drag=null);function zoom(f){let n=clamp(z*f,base,base*2.5);x=innerWidth/2-(innerWidth/2-x)*n/z;y=innerHeight/2-(innerHeight/2-y)*n/z;z=n;layout()}$('plus').onclick=()=>zoom(1.25);$('minus').onclick=()=>zoom(.8);$('left').onclick=()=>{x+=innerWidth*.45;layout()};$('right').onclick=()=>{x-=innerWidth*.45;layout()};$('close').onclick=close;$('list').onclick=()=>{$('index').hidden=false;close()};$('back').onclick=()=>{$('index').hidden=true};$('board').onload=place;window.addEventListener('resize',reset);reset();
+view.addEventListener('pointerdown',e=>{if(spherical||e.target.closest('button'))return;drag={id:e.pointerId,x:e.clientX,y:e.clientY};view.setPointerCapture(e.pointerId)});view.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;x+=e.clientX-drag.x;y+=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;layout()});for(const ev of ['pointerup','pointercancel'])view.addEventListener(ev,()=>drag=null);function zoom(f){let n=clamp(z*f,base,base*2.5);x=innerWidth/2-(innerWidth/2-x)*n/z;y=innerHeight/2-(innerHeight/2-y)*n/z;z=n;layout()}$('plus').onclick=()=>zoom(1.25);$('minus').onclick=()=>zoom(.8);$('left').onclick=()=>{x+=innerWidth*.45;layout()};$('right').onclick=()=>{x-=innerWidth*.45;layout()};$('close').onclick=close;$('list').onclick=()=>{$('index').hidden=false;close()};$('back').onclick=()=>{$('index').hidden=true};$('board').onload=place;
+let viewer=null, spherical=false; const screenPos={};
+const flatPlace=place,flatReset=reset,flatLayout=layout;
+function projectSpots(){
+ const w=view.clientWidth,h=view.clientHeight; viewer.camera.updateMatrixWorld();
+ for(const [k,[a,b]] of Object.entries(pos)){
+  const theta=2*Math.PI*a/1728,phi=Math.PI*b/864;
+  const v=new THREE.Vector3(500*Math.cos(theta)*Math.sin(phi),500*Math.cos(phi),500*Math.sin(theta)*Math.sin(phi));
+  const cam=v.clone().applyMatrix4(viewer.camera.matrixWorldInverse);v.project(viewer.camera);
+  const sx=(v.x+1)*w/2,sy=(1-v.y)*h/2;
+  const visible=cam.z<0&&Math.abs(v.x)<=1&&Math.abs(v.y)<=1;
+  screenPos[k]=visible?[sx,sy]:null; const el=spots[k];el.hidden=!visible;el.style.left=sx+'px';el.style.top=sy+'px';el.style.scale=1;
+ }
+ place();
+}
+place=function(){if(!spherical)return flatPlace();if(!selected)return;const q=screenPos[selected];if(!q){info.hidden=true;return;}info.hidden=false;const [sx,sy]=q,w=info.offsetWidth,h=info.offsetHeight;info.style.left=clamp(sx-w/2,8,Math.max(8,innerWidth-w-8))+'px';info.style.top=clamp(sy-h-24,8,Math.max(8,innerHeight-h-70))+'px';};
+layout=function(){if(!spherical)flatLayout();};
+reset=function(){if(!spherical)flatReset();};
+function flatMode(){const u=new URL(location.href);u.searchParams.set('vista','piana');location.href=u.href;}
+$('mode').onclick=flatMode;
+if(new URLSearchParams(location.search).get('vista')!=='piana'){
+ try{
+  viewer=new PanoramaViewer('view','studio.jpg',{startLon:180,startLat:0,pitchLimit:70,fov:75,minFov:30,maxFov:100,autoRotate:false});
+  spherical=true;world.classList.add('spherical');$('scene').hidden=true;$('scene').style.display='none';viewer.onFrame=projectSpots;
+  $('left').onclick=()=>viewer.lon-=35;$('right').onclick=()=>viewer.lon+=35;$('plus').onclick=()=>viewer._applyZoom(-10);$('minus').onclick=()=>viewer._applyZoom(10);
+  Array.from($('items').children).forEach((el,i)=>{const k=Object.keys(pos)[i];el.onclick=()=>{const [a,b]=pos[k];$('index').hidden=true;close();viewer.lon=a/1728*360;viewer.lat=clamp(90-b/864*180,-70,70);open(k);};});
+  viewer.renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();flatMode();});
+ }catch(e){console.error(e);flatMode();}
+}else{$('mode').textContent='Vista 360°';$('mode').onclick=()=>{const u=new URL(location.href);u.searchParams.delete('vista');location.href=u.href;};reset();}
+window.addEventListener('resize',reset);
+
 </script></body></html>
