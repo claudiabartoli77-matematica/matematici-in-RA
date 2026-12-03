@@ -83,7 +83,8 @@ const film = $('film');
 const T = AFRAME.THREE;
 
 let scene, anchor, anchorReady = false, mesh = null;
-let tracked = false, started = false, count = 0, lossTimer;
+let tracked = false, started = false, count = 0, lossTimer, frames = 0;
+const DEBUG = /debug/.test(location.search);   // apri index.html?debug per vedere un piano magenta al posto del video
 
 $('titolo').textContent = CONFIG.titolo;
 $('intro').textContent = CONFIG.intro;
@@ -100,6 +101,7 @@ const say = t => { $('status').hidden = false; $('status').textContent = t; };
 
 /* --- materiale: video semplice oppure con sfondo trasparente (chroma key) --- */
 function creaMateriale(tex) {
+  if (DEBUG) return new T.MeshBasicMaterial({ color: 0xff00ff, side: T.DoubleSide, depthTest: false, transparent: true, opacity: .6 });
   if (!CONFIG.chiave) {
     if ('colorSpace' in tex && T.SRGBColorSpace) tex.colorSpace = T.SRGBColorSpace;
     return new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide, toneMapped: false, depthTest: false, transparent: true });
@@ -122,8 +124,21 @@ function creaMateriale(tex) {
 function creaPiano() {
   if (mesh || !film.videoWidth) return;
   const w = CONFIG.scala, h = CONFIG.scala * film.videoHeight / film.videoWidth;
-  const tex = new T.VideoTexture(film);
+  /* copio ogni fotogramma su un canvas: più affidabile della VideoTexture su Android/iOS */
+  const scalaCanvas = Math.min(1, 720 / film.videoWidth);
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(film.videoWidth * scalaCanvas);
+  cv.height = Math.round(film.videoHeight * scalaCanvas);
+  const ctx = cv.getContext('2d');
+  const tex = new T.CanvasTexture(cv);
   tex.minFilter = T.LinearFilter; tex.magFilter = T.LinearFilter; tex.generateMipmaps = false;
+  frames = 0;
+  const disegna = () => {
+    if (film.readyState >= 2) { ctx.drawImage(film, 0, 0, cv.width, cv.height); tex.needsUpdate = true; frames++; }
+    if (film.requestVideoFrameCallback) film.requestVideoFrameCallback(disegna);
+    else requestAnimationFrame(disegna);
+  };
+  disegna();
   mesh = new T.Mesh(new T.PlaneGeometry(w, h), creaMateriale(tex));
   mesh.position.set(CONFIG.spostaX, CONFIG.spostaY, 0.02);
   mesh.renderOrder = 10;
@@ -149,6 +164,10 @@ $('rivedi').onclick = () => {
   $('risorse').hidden = true; $('rivedi').hidden = true;
   film.currentTime = 0; riproduci();
 };
+film.addEventListener('timeupdate', () => {
+  if (tracked) say('Video ' + film.currentTime.toFixed(1) + ' s · ' + film.videoWidth + '×' + film.videoHeight +
+    ' · piano ' + (mesh ? (mesh.parent ? 'agganciato' : 'NON agganciato') : 'NON creato') + ' · fotogrammi ' + frames);
+});
 film.addEventListener('ended', () => { $('risorse').hidden = false; $('rivedi').hidden = false; });
 film.addEventListener('error', () => say('Video non trovato: controlla che ' + CONFIG.video + ' sia pubblicato accanto a index.html'));
 
